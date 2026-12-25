@@ -1,6 +1,6 @@
-# Algorithmic Trading Platform
+# Algorithmic Trading & Backtesting Platform
 
-A modular algorithmic trading research and execution platform built with Python and FastAPI. The project follows a strict layered monolith architecture designed to grow toward a live-trading system while serving as a demonstrable engineering portfolio piece.
+A modular algorithmic trading and backtesting platform built with Python and FastAPI. The codebase uses a layered, unidirectional dependency flow (HTTP -> service -> domain -> infra) that keeps the simulation engine independently testable and strategy implementations swappable.
 
 ---
 
@@ -19,6 +19,14 @@ infra/         ->  Adapters (repositories, external integrations)
 ## Project Status
 
 The platform supports end-to-end backtesting across two registered ML strategies: a RandomForest classifier on gold futures (GoldSight) and a Deep Q-Network agent on SPY (AlphaTrader). A backtest request flows from the HTTP layer through service-layer symbol validation, into a bar-by-bar simulation engine that computes performance metrics from the resulting equity curve. Both strategies are queryable via the strategies endpoints and executable via the backtest endpoints. All other resource endpoints exist as intentional stubs, shaped by the OpenAPI spec, and ready for implementation in future iterations.
+
+---
+
+## Known Limitations
+
+- **Authentication is a placeholder:** the Bearer token check only verifies that a non-empty token is present; it is not real authentication.
+- **Storage is in-memory:** backtest runs and metrics live in a dictionary-backed repository and are lost on restart.
+- **Stubbed resources:** market data, symbols, features, runs, orders, observability, control and system endpoints are intentional stubs; only strategies and backtests are implemented.
 
 ---
 
@@ -205,7 +213,7 @@ All endpoints require a `Bearer` token. Authentication is stubbed; any non-empty
 pytest tests/
 ```
 
-36 tests across 7 files, all passing:
+36 tests across 7 files, all passing (last verified 2026-12-24: Python 3.14.10, scikit-learn 1.10.0, yfinance 1.9.0, torch 2.16.0; `36 passed in 5.40s`):
 
 | File | Coverage |
 |---|---|
@@ -216,6 +224,24 @@ pytest tests/
 | `test_goldsight_strategy.py` | Unit tests for GoldSightStrategy |
 | `test_alphatrader_strategy.py` | Unit tests for AlphaTraderStrategy (mocked network, no filesystem) |
 | `test_strategy_service.py` | Unit tests for StrategyService |
+
+---
+
+## Reproducible Results (2026-12-24)
+
+Environment: Python 3.14.10, fastapi 0.168.4, pydantic 2.14.4, pandas 3.1.2, numpy 2.5.5, scikit-learn 1.10.0, torch 2.16.0, yfinance 1.9.0.
+
+- **Test suite:** `python3 -m pytest tests -q` -> `36 passed in 5.40s`.
+- **GoldSight artifact note:** the shipped `strategies/ml/artifacts/goldsight_v1.pkl` was pickled with scikit-learn 1.8.0 and fails to unpickle under scikit-learn 1.10.0 (`TypeError` in `sklearn.tree._tree.Tree.__cinit__`); the app logs `GoldSight artifact not found or unloadable; skipping registration` and skips it. Rebuild it locally with `PYTHONPATH=. python3 strategies/ml/train_goldsight.py` (current data: train 69.27%, test 49.70% accuracy on the chronological 2015-2024 split).
+- **Backtests via `POST /api/v1/backtests`** (`initial_cash` 10,000, `timeframe` 1d, period 2023-01-01 to 2025-01-01, metrics from `GET /api/v1/backtests/{id}/metrics`):
+
+| Strategy | Symbol | Costs | Total return | CAGR | Sharpe ratio | Max drawdown | Win rate | Trades | Final equity |
+|---|---|---|---|---|---|---|---|---|---|
+| `goldsight_v1` (retrained) | GC=F | 10 bps fees + 5 bps slippage | 0.96% | 0.48% | 0.116 | -7.56% | 50.79% | 63 | $10,096.38 |
+| `alphatrader_v1` | SPY | none | 10.83% | 5.27% | 0.918 | -6.48% | 60.0% | 15 | $11,082.78 |
+| `alphatrader_v1` | SPY | 10 bps fees + 5 bps slippage | 6.11% | 3.00% | 0.538 | -7.13% | 53.33% | 15 | $10,610.87 |
+
+The same-period SPY buy-and-hold baseline (auto-adjusted closes) was $15,824.27 on $10,000. Results depend on yfinance's adjusted history and library versions; re-run to reproduce.
 
 ---
 
